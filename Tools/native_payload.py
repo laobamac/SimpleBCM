@@ -432,9 +432,11 @@ def emit_system_profiles(plans, native_index):
     import json
     lines = []
     rows = []
+    layouts = {}
+    alternatives = {'GoldenGate': ('Tahoe',)}
     for index, plan in enumerate(plans):
-        universal = plan.profile['kernel'] != 27
-        if universal:
+        shared = plan.system in alternatives['GoldenGate'] or plan.profile['kernel'] == 27
+        if not shared:
             lines.append('#ifndef SIMPLEBCM_GOLDENGATE_ONLY')
         classes = []
         for number, (image, address, callbacks) in enumerate(plan.callbacks):
@@ -461,12 +463,25 @@ def emit_system_profiles(plans, native_index):
                   str(profile['ethernetSlots']), str(plan.airport_payload_index),
                   str(plan.link_slot) + 'U', pattern, guards, str(len(plan.vtable_guards)),
                   sizes, str(len(plan.class_guards)), name]
-        if universal:
+        layouts[plan.system] = (plan, fields)
+        if not shared:
             lines.append('#endif')
+        if profile['kernel'] != 27:
             rows.append('#ifndef SIMPLEBCM_GOLDENGATE_ONLY')
         rows.append('{' + ','.join(fields) + '},')
-        if universal:
+        if profile['kernel'] != 27:
             rows.append('#endif')
+    for system, sources in alternatives.items():
+        if system not in layouts:
+            continue
+        target, primary = layouts[system]
+        for name in sources:
+            if name not in layouts:
+                continue
+            source, variant = layouts[name]
+            if target.class_guards != source.class_guards or target.airport_payload_index != source.airport_payload_index:
+                raise ValueError(f'Incompatible Skywalk layouts: {system} and {name}')
+            rows.append('{' + ','.join(primary[:2] + variant[2:]) + '},')
     lines += ['const NativeSystemProfile nativeSystems[] = {', *rows, '};',
               'const uint32_t nativeSystemCount = sizeof(nativeSystems) / sizeof(nativeSystems[0]);']
     return lines

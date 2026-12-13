@@ -60,6 +60,30 @@ HOST = r'''
 #include <stdlib.h>
 #include <string.h>
 #include <vector>
+#include <map>
+
+static void checkLayout(const bcm::NativeSystemProfile &source, uint32_t kernel) {
+    std::map<uint64_t, uint32_t> slots;
+    auto key = [](const bcm::NativeVtableGuard &guard) {
+        return (uint64_t(guard.parent) << 32) | guard.offset;
+    };
+    for (uint32_t i = 0; i < source.vtableGuardCount; ++i) {
+        const auto &guard = source.vtableGuards[i];
+        slots.emplace(key(guard), guard.method);
+    }
+    auto matches = [&](const bcm::NativeVtableGuard &guard) {
+        auto it = slots.find(key(guard));
+        return it != slots.end() && it->second == guard.method;
+    };
+    auto selected = bcm::nativeSystemForLayout(kernel, matches);
+    assert(selected && selected->kernel == kernel && selected->classes == source.classes);
+    assert(selected->ethernetSlots == source.ethernetSlots && selected->ethernetLinkSlot == source.ethernetLinkSlot);
+    assert(selected->ethernetLinkPattern.bytes == source.ethernetLinkPattern.bytes);
+    assert(!strcmp(selected->name, bcm::nativeSystemForKernel(kernel)->name));
+    assert(!bcm::nativeSystemForLayout(26, matches));
+    slots.erase(key(source.vtableGuards[source.vtableGuardCount - 1]));
+    assert(!bcm::nativeSystemForLayout(kernel, matches));
+}
 
 static unsigned restorationBoundaries() {
     const uint8_t base[] = {0, 1, 2, 3, 4, 5, 6, 7};
@@ -138,6 +162,9 @@ int main(int argc, char **argv) {
     const auto restorationChecks = restorationBoundaries();
     auto profile = bcm::nativeSystemForKernel(static_cast<uint32_t>(atoi(argv[4])));
     assert(profile && !bcm::nativeSystemForKernel(22) && !bcm::nativeSystemForKernel(26));
+    checkLayout(*profile, profile->kernel);
+    if (profile->kernel == 25)
+        checkLayout(*profile, 27);
     std::vector<uintptr_t> imports(bcm::nativeImportCount);
     std::vector<uintptr_t> compatibility(bcm::compatibilityImportCount);
     FILE *f = fopen(argv[1], "rb");

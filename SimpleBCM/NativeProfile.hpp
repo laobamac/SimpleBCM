@@ -138,6 +138,21 @@ inline const NativeSystemProfile *nativeSystemForKernel(uint32_t kernel) {
     return nullptr;
 }
 
+template<typename Matches>
+inline const NativeSystemProfile *nativeSystemForLayout(uint32_t kernel, Matches matches) {
+    for (uint32_t i = 0; i < nativeSystemCount; ++i) {
+        const auto &profile = nativeSystems[i];
+        if (profile.kernel != kernel || !profile.vtableGuardCount)
+            continue;
+        uint32_t j = 0;
+        while (j < profile.vtableGuardCount && matches(profile.vtableGuards[j]))
+            ++j;
+        if (j == profile.vtableGuardCount)
+            return &profile;
+    }
+    return nullptr;
+}
+
 struct SkyPatch {
     uint32_t offset;
     uint32_t before;

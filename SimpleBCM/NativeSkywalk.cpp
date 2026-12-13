@@ -164,35 +164,35 @@ static void copyProperties(InterfaceContext *context) {
 bool validateNativeSkywalk() {
     if (nativeABIValidated)
         return true;
-    if (!nativeSystem) {
-        nativeSystem = nativeSystemForKernel(static_cast<uint32_t>(getKernelVersion()));
-        if (!nativeSystem) {
-            nativeStatus = "UnsupportedKernel";
-            return false;
-        }
-        skyClasses = nativeSystem->classes;
-        skyNativeSlotCount = nativeSystem->ethernetSlots;
-    }
-    if (skyClassCount != 3 || skyLegacySlotCount + 2 > 512 ||
-        skyNativeSlotCount + 2 > 512 || skyPacketSlotCount + 2 > 128 ||
-        skyPacketSubclassSlotCount + 2 > 128)
+    auto kernel = static_cast<uint32_t>(getKernelVersion());
+    auto system = nativeSystemForKernel(kernel);
+    if (!system) {
+        nativeStatus = "UnsupportedKernel";
         return false;
-    for (uint32_t i = 0; i < nativeSystem->classGuardCount; ++i) {
-        const auto &guard = nativeSystem->classGuards[i];
+    }
+    for (uint32_t i = 0; i < system->classGuardCount; ++i) {
+        const auto &guard = system->classGuards[i];
         if (guard.meta >= nativeImportCount ||
             reinterpret_cast<const OSMetaClass *>(bcmNativeImports[guard.meta])->getClassSize() != guard.size) {
             nativeStatus = "NativeClassLayoutMismatch";
             return false;
         }
     }
-    for (uint32_t i = 0; i < nativeSystem->vtableGuardCount; ++i) {
-        const auto &guard = nativeSystem->vtableGuards[i];
-        if (guard.parent >= nativeImportCount || guard.method >= nativeImportCount ||
-            *reinterpret_cast<const uintptr_t *>(bcmNativeImports[guard.parent] + guard.offset) != bcmNativeImports[guard.method]) {
-            nativeStatus = "NativeMethodLayoutMismatch";
-            return false;
-        }
+    nativeSystem = nativeSystemForLayout(kernel, [](const NativeVtableGuard &guard) {
+        return guard.parent < nativeImportCount && guard.method < nativeImportCount &&
+            bcmNativeImports[guard.parent] && bcmNativeImports[guard.method] &&
+            *reinterpret_cast<const uintptr_t *>(bcmNativeImports[guard.parent] + guard.offset) == bcmNativeImports[guard.method];
+    });
+    if (!nativeSystem) {
+        nativeStatus = "NativeMethodLayoutMismatch";
+        return false;
     }
+    skyClasses = nativeSystem->classes;
+    skyNativeSlotCount = nativeSystem->ethernetSlots;
+    if (skyClassCount != 3 || skyLegacySlotCount + 2 > 512 ||
+        skyNativeSlotCount + 2 > 512 || skyPacketSlotCount + 2 > 128 ||
+        skyPacketSubclassSlotCount + 2 > 128)
+        return false;
     auto module = bcmLookupKext("com.apple.iokit.IOSkywalkFamily");
     if (!module) {
         nativeStatus = "NativeSkywalkMissing";
@@ -341,6 +341,7 @@ void publishNativeSkywalk(IOService *service) {
     if (nativeSystem) {
         service->setProperty("NativeSystemProfile", nativeSystem->name);
         service->setProperty("NativeABIValidated", nativeABIValidated);
+        service->setProperty("NativeEthernetSlots", skyNativeSlotCount, 32);
         service->setProperty("NativeEthernetSize", nativeSystem->ethernetSize, 32);
         service->setProperty("NativePoolSize", nativeSystem->poolSize, 32);
     }

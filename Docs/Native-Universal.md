@@ -21,6 +21,8 @@ SimpleBCM 在启动时按 Darwin 主版本选择配置，不以系统小版本�
 
 以上版本和 UUID 用于固定构建参考，不是运行时白名单。`Resources/NativeABI` 保存从这些系统提取的符号、虚表及必要代码片段，构建时校验 SHA-256 后读取。配置源为 `Tools/system_profiles.py`，生成器为 `Tools/native_abi.py`、`Tools/native_payload.py` 和 `Tools/embed.py`。运行时通过元类与符号地址核对 15 个原生类和接口、包池、用户客户端的虚表布局。
 
+Darwin 27 支持两种已验证的 Skywalk 布局。26B123 参考使用 358 槽 Ethernet 虚表，另一种在 26B131 的 x86_64 内核集合中观察到，使用 Tahoe 的 353 槽布局。驱动先校验类大小，再按全部虚表检查项选择同一 Darwin 版本下的布局，并配套使用对应的回调表和逻辑链路入口。两种布局均保留 GoldenGate 用户态协议。未知布局在载荷映射前返回 `NativeMethodLayoutMismatch`。可在 SimpleBCM 服务的 `NativeEthernetSlots` 属性查看所选槽数。
+
 ## 对象与调用转接
 
 | 原生布局 | Sonoma | Sequoia | Tahoe |
